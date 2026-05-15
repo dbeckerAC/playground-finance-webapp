@@ -34,22 +34,6 @@ def rate(label: str, value: float) -> float:
 def main() -> None:
     defaults = load_defaults()
 
-    # Optional per-user defaults from URL query params (bookmark/share link).
-    qp = st.query_params
-    url_defaults: dict[str, float] = {}
-    for key in defaults:
-        if key in qp:
-            try:
-                url_defaults[key] = float(qp[key])
-            except ValueError:
-                pass
-    defaults = defaults | url_defaults
-
-    # Per-session overrides win over file/url defaults.
-    session_defaults = st.session_state.get("user_defaults")
-    if isinstance(session_defaults, dict):
-        defaults = defaults | session_defaults
-
     st.title("Auto kaufen vs. leasen")
     st.markdown(
         "Dieses Tool vergleicht zwei Wege, ein Auto zu finanzieren: Beim Kauf wird ein Depot in "
@@ -105,7 +89,7 @@ def main() -> None:
         "Versicherung ist in beiden Varianten gleich. Die ETF-Sparrate beim Kauf entspricht "
         "der Leasingrate abzüglich Werkstatt- und Reparaturkosten."
     )
-    if st.button("Aktuelle Eingaben als Standard speichern"):
+    if st.button("Parameter speichern"):
         current_defaults = {
             "years": float(years),
             "investment_return_rate_percent": float(investment_return_rate_percent),
@@ -115,39 +99,8 @@ def main() -> None:
             "monthly_workshop_costs": float(monthly_workshop_costs),
             "resale_value_rate_percent": float(resale_value_rate * 100.0),
         }
-        st.session_state["user_defaults"] = current_defaults
-        st.success("Standards für diese Sitzung gespeichert.")
-
-    save_cols = st.columns(2)
-    with save_cols[0]:
-        if st.button("Als URL-Standard speichern"):
-            current_defaults = {
-                "years": float(years),
-                "investment_return_rate_percent": float(investment_return_rate_percent),
-                "purchase_price": float(purchase_price),
-                "monthly_lease_payment": float(monthly_lease_payment),
-                "monthly_insurance_costs": float(monthly_insurance_costs),
-                "monthly_workshop_costs": float(monthly_workshop_costs),
-                "resale_value_rate_percent": float(resale_value_rate * 100.0),
-            }
-            st.query_params.clear()
-            for key, value in current_defaults.items():
-                st.query_params[key] = str(value)
-            st.success("URL-Parameter gesetzt. Link kopieren oder als Lesezeichen speichern.")
-    with save_cols[1]:
-        if st.button("Projekt-Standarddatei speichern (Server)"):
-            save_defaults(
-                {
-                    "years": years,
-                    "investment_return_rate_percent": investment_return_rate_percent,
-                    "purchase_price": purchase_price,
-                    "monthly_lease_payment": monthly_lease_payment,
-                    "monthly_insurance_costs": monthly_insurance_costs,
-                    "monthly_workshop_costs": monthly_workshop_costs,
-                    "resale_value_rate_percent": resale_value_rate * 100.0,
-                }
-            )
-            st.success(f"Standards in Datei gespeichert: {DEFAULTS_PATH.relative_to(DEFAULTS_PATH.parent.parent)}")
+        save_defaults(current_defaults)
+        st.success(f"Gespeichert in {DEFAULTS_PATH.relative_to(DEFAULTS_PATH.parent.parent)}")
 
     input_data = CarIncomeInput(
         purchase_price=purchase_price,

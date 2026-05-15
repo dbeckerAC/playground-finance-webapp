@@ -1,9 +1,9 @@
 {
-  "years": 10,
+  "years": 10.0,
   "investment_return_rate_percent": 6.0,
-  "purchase_price": 45000.0,
-  "monthly_lease_payment": 350.0,
-  "monthly_insurance_costs": 100.0,
+  "purchase_price": 28000.0,
+  "monthly_lease_payment": 300.0,
+  "monthly_insurance_costs": 90.0,
   "monthly_workshop_costs": 50.0,
   "resale_value_rate_percent": 33.0
 }
