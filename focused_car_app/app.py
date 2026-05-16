@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import streamlit as st
 
 from focused_car_app.calc import calculate
 from focused_car_app.defaults import DEFAULTS_PATH, load_defaults, save_defaults
 from focused_car_app.types import CarIncomeInput
-from focused_car_app.ui import comparison_table, eur, line_chart, render_formula_block
+from focused_car_app.ui import banded_line_chart, comparison_table, eur, line_chart, render_formula_block
 
 
 st.set_page_config(page_title="Auto: Kauf vs. Leasing", page_icon="EUR", layout="wide")
@@ -29,6 +31,56 @@ def rate(label: str, value: float) -> float:
         )
         / 100.0
     )
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _with_shock(input_data: CarIncomeInput, field_name: str, direction: float, shock: float) -> CarIncomeInput:
+    factor = 1.0 + direction * shock
+    if field_name == "investment_return_rate":
+        return replace(input_data, investment_return_rate=_clamp(input_data.investment_return_rate * factor, -0.95, 5.0))
+    if field_name == "monthly_lease_payment":
+        return replace(input_data, monthly_lease_payment=max(0.0, input_data.monthly_lease_payment * factor))
+    if field_name == "resale_value_rate":
+        return replace(input_data, resale_value_rate=_clamp(input_data.resale_value_rate * factor, 0.0, 2.0))
+    if field_name == "purchase_price":
+        return replace(input_data, purchase_price=max(0.0, input_data.purchase_price * factor))
+    if field_name == "monthly_insurance_costs":
+        return replace(input_data, monthly_insurance_costs=max(0.0, input_data.monthly_insurance_costs * factor))
+    if field_name == "monthly_workshop_costs":
+        return replace(input_data, monthly_workshop_costs=max(0.0, input_data.monthly_workshop_costs * factor))
+    return input_data
+
+
+def _build_sensitivity(
+    base_input: CarIncomeInput,
+    fields: list[str],
+    shock: float,
+) -> tuple[dict[str, tuple[list[float], list[float]]], list[tuple[str, float]]]:
+    base_result = calculate(base_input)
+    scenarios = [base_result]
+    impacts: list[tuple[str, float]] = []
+
+    for field_name in fields:
+        down_result = calculate(_with_shock(base_input, field_name, -1.0, shock))
+        up_result = calculate(_with_shock(base_input, field_name, 1.0, shock))
+        scenarios.extend([down_result, up_result])
+        impacts.append((field_name, up_result.final_advantage_leasing - down_result.final_advantage_leasing))
+
+    keys = ["Kaufen: Restwert + Depot", "Leasing: Depotwert"]
+    bands: dict[str, tuple[list[float], list[float]]] = {}
+    for key in keys:
+        lows: list[float] = []
+        highs: list[float] = []
+        for idx in range(len(base_result.series)):
+            values = [scenario.series[idx].values.get(key, 0.0) for scenario in scenarios]
+            lows.append(min(values))
+            highs.append(max(values))
+        bands[key] = (lows, highs)
+
+    return bands, impacts
 
 
 def main() -> None:
@@ -112,6 +164,27 @@ def main() -> None:
         investment_return_rate=investment_return_rate_percent / 100.0,
     )
     result = calculate(input_data)
+    sensitivity_options = {
+        "ETF-Rendite": "investment_return_rate",
+        "Leasingrate": "monthly_lease_payment",
+        "Restwert": "resale_value_rate",
+        "Kaufpreis": "purchase_price",
+        "Versicherung": "monthly_insurance_costs",
+        "Werkstattkosten": "monthly_workshop_costs",
+    }
+    st.subheader("Sensitivitätsanalyse")
+    sens_cols = st.columns(2)
+    with sens_cols[0]:
+        selected_labels = st.multiselect(
+            "Parameter für Sensitivität",
+            options=list(sensitivity_options.keys()),
+            default=["ETF-Rendite", "Leasingrate", "Restwert"],
+        )
+    with sens_cols[1]:
+        shock_percent = st.slider("Abweichung je Parameter (± %)", 1, 50, 10)
+    selected_fields = [sensitivity_options[label] for label in selected_labels]
+    bands, impacts = _build_sensitivity(input_data, selected_fields, shock_percent / 100.0) if selected_fields else ({}, [])
+
     leasing_monthly_extra = monthly_lease_payment - monthly_workshop_costs
     winner = "Leasing + Depot behalten" if result.final_advantage_leasing > 0 else "Kaufen"
 
@@ -142,9 +215,20 @@ def main() -> None:
         )
 
     st.plotly_chart(
-        line_chart(result.series, ["Kaufen: Restwert + Depot", "Leasing: Depotwert"], "Endbestand über Zeit"),
+        banded_line_chart(
+            result.series,
+            bands=bands,
+            keys=["Kaufen: Restwert + Depot", "Leasing: Depotwert"],
+            title="Endbestand über Zeit (mit Sensitivitätsband)",
+        ),
         use_container_width=True,
     )
+    if impacts:
+        impact_rows = []
+        for field_name, spread in sorted(impacts, key=lambda x: abs(x[1]), reverse=True):
+            label = next((k for k, v in sensitivity_options.items() if v == field_name), field_name)
+            impact_rows.append((f"Sensitivität {label} (Spanne in EUR)", spread))
+        comparison_table(impact_rows)
     st.plotly_chart(
         line_chart(
             result.series,

@@ -61,6 +61,68 @@ def line_chart(series: list[TimeSeriesPoint], keys: list[str], title: str) -> go
     return fig
 
 
+def banded_line_chart(
+    series: list[TimeSeriesPoint],
+    bands: dict[str, tuple[list[float], list[float]]],
+    keys: list[str],
+    title: str,
+) -> go.Figure:
+    colors = {
+        "Kaufen: Restwert + Depot": ("rgba(0, 102, 204, 1.0)", "rgba(0, 102, 204, 0.14)"),
+        "Leasing: Depotwert": ("rgba(30, 136, 229, 1.0)", "rgba(30, 136, 229, 0.14)"),
+    }
+    fig = go.Figure()
+    years = [point.year for point in series]
+
+    for key in keys:
+        line_color, fill_color = colors.get(key, ("rgba(80,80,80,1.0)", "rgba(80,80,80,0.14)"))
+        if key in bands:
+            lows, highs = bands[key]
+            fig.add_trace(
+                go.Scatter(
+                    x=years,
+                    y=lows,
+                    mode="lines",
+                    line=dict(width=0),
+                    hoverinfo="skip",
+                    showlegend=False,
+                    name=f"{key} Untergrenze",
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=years,
+                    y=highs,
+                    mode="lines",
+                    fill="tonexty",
+                    fillcolor=fill_color,
+                    line=dict(width=0),
+                    hoverinfo="skip",
+                    showlegend=False,
+                    name=f"{key} Obergrenze",
+                )
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=years,
+                y=[point.values.get(key, 0.0) for point in series],
+                mode="lines+markers",
+                name=key,
+                line=dict(color=line_color, width=3),
+            )
+        )
+
+    fig.update_layout(
+        title=title,
+        xaxis_title="Jahr",
+        yaxis_title="EUR",
+        hovermode="x unified",
+        legend_title=None,
+        margin=dict(l=20, r=20, t=50, b=20),
+    )
+    return fig
+
+
 def render_formula_block(formulas: Iterable[tuple[str, str]]) -> None:
     with st.expander("Formeln", expanded=True):
         for title, formula in formulas:
